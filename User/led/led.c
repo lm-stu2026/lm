@@ -106,3 +106,10 @@ void LED_RGB_Task(void)
 			break;
 	}
 }
+/* 复位：状态机回到红灯起点，三色全部熄灭 */
+void LED_RGB_Reset(void)
+{
+	rgb_state = RGB_RED;
+	rgb_timer = 0;
+	LED_All_Off();
+}

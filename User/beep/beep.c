@@ -125,3 +125,10 @@ void Buzzer_SOS_Task(void)
 			break;
 	}
 }
+/* 复位：状态机回到第一个点，蜂鸣器先关掉 */
+void Buzzer_SOS_Reset(void)
+{
+	state    = ST_S1_ON;
+	timer_ms = 0;
+	BEEP_Off();
+}

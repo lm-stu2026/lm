@@ -15,6 +15,7 @@ void BEEP_Off(void);
 void BEEP_Set(uint8_t on);
 
 void Buzzer_SOS_Task(void);   /* 非阻塞 SOS 状态机，主循环每 1ms 调用一次 */
+void Buzzer_SOS_Reset(void);  /* 停止 SOS 并复位到第一个状态 */
 
 /* 兼容小写写法 */
 #define Beep_Init   BEEP_Init

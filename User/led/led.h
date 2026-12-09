@@ -20,4 +20,6 @@ void LED_All_Off(void);
 void LED_White_On(void);    /* 三色同时亮 = 白色 */
 void LED_RGB_Task(void);    /* 红->绿->蓝->白 非阻塞状态机，1ms 调用一次 */
 
+void LED_RGB_Reset(void);    /* 停止并复位：状态回到红灯，三色全灭 */
+
 #endif
