@@ -1,6 +1,11 @@
 #include "led.h"
+#include "delay.h"
 
-#define T_STEP   500        /* 每种颜色保持时间（ms），可自定义 */
+#define T_STEP   1000       /* 每种颜色保持 1000ms，用 SysTick 时基计时，可自定义 */
+
+static uint8_t  rgb_running = 0;    /* 1 = 循环运行中 */
+static uint8_t  rgb_state   = 0;    /* 0 = 红，1 = 绿，2 = 蓝，3 = 白 */
+static uint32_t rgb_last    = 0;    /* 上一次换色时的 ms 计数 */
 
 void LED_Init(void)
 {
@@ -60,56 +65,51 @@ void LED_White_On(void)
 	LED_R_On();
 }
 
-/* ---------------- RGB 状态机：红 -> 绿 -> 蓝 -> 白 ---------------- */
-typedef enum
+static void LED_Show(uint8_t st)
 {
-	RGB_RED = 0,
-	RGB_GREEN,
-	RGB_BLUE,
-	RGB_WHITE
-} RGBState_t;
+	switch (st)
+	{
+		case 0:  LED_All_Off(); LED_R_On();  break;
+		case 1:  LED_All_Off(); LED_G_On();  break;
+		case 2:  LED_All_Off(); LED_B_On();  break;
+		default: LED_White_On();             break;
+	}
+}
 
-static RGBState_t rgb_state = RGB_RED;
-static uint32_t   rgb_timer = 0;
+void LED_RGB_Start(void)
+{
+	rgb_state   = 0;
+	rgb_last    = Delay_GetTick();
+	rgb_running = 1;
+	LED_Show(0);
+}
+
+void LED_RGB_Stop(void)
+{
+	rgb_running = 0;
+	rgb_state   = 0;
+	LED_All_Off();
+}
+
+void LED_Red_Only(void)
+{
+	rgb_running = 0;
+	rgb_state   = 0;
+	LED_All_Off();
+	LED_R_On();
+}
 
 void LED_RGB_Task(void)
 {
-	rgb_timer += 1;                     /* 主循环 1ms 调用一次，这里按 1ms 计 */
-
-	switch (rgb_state)
+	if (!rgb_running)
 	{
-		case RGB_RED:
-			LED_All_Off();
-			LED_R_On();
-			if (rgb_timer >= T_STEP) { rgb_timer = 0; rgb_state = RGB_GREEN; }
-			break;
-
-		case RGB_GREEN:
-			LED_All_Off();
-			LED_G_On();
-			if (rgb_timer >= T_STEP) { rgb_timer = 0; rgb_state = RGB_BLUE; }
-			break;
-
-		case RGB_BLUE:
-			LED_All_Off();
-			LED_B_On();
-			if (rgb_timer >= T_STEP) { rgb_timer = 0; rgb_state = RGB_WHITE; }
-			break;
-
-		case RGB_WHITE:
-			LED_White_On();
-			if (rgb_timer >= T_STEP) { rgb_timer = 0; rgb_state = RGB_RED; }
-			break;
-
-		default:
-			rgb_state = RGB_RED;
-			break;
+		return;
 	}
-}
-/* 复位：状态机回到红灯起点，三色全部熄灭 */
-void LED_RGB_Reset(void)
-{
-	rgb_state = RGB_RED;
-	rgb_timer = 0;
-	LED_All_Off();
+
+	if ((Delay_GetTick() - rgb_last) >= T_STEP)
+	{
+		rgb_last += T_STEP;
+		rgb_state = (uint8_t)((rgb_state + 1) & 0x03);
+		LED_Show(rgb_state);
+	}
 }

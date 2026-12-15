@@ -1,36 +1,48 @@
 #include "delay.h"
 
-static uint32_t fac_us = 0;     /* 1us 需要的 SysTick 计数，72MHz 时为 72 */
+/* SysTick 每 1ms 进一次中断，这里累加，就是整个程序的时间基准 */
+static volatile uint32_t g_ms_tick = 0;
+static uint32_t fac_us = 1;
 
-/* 初始化：只算计数，不打开 SysTick 中断，避免和其他中断打架 */
+/* SysTick 中断服务函数在 stm32f10x_it.c 里调用这个函数 */
+void TimingDelay_Decrement(void)
+{
+	g_ms_tick++;
+}
+
 void Delay_Init(void)
 {
-	fac_us = SystemCoreClock / 1000000;
+	fac_us = SystemCoreClock / 4000000;         /* 约 1us 的循环次数 */
+
+	/* SysTick 重新装载值 = 72MHz / 1000 = 72000，也就是 1ms 一次中断 */
+	SysTick_Config(SystemCoreClock / 1000);
 }
 
-/* 微秒延时：轮询 COUNTFLAG，单次最大约 1s */
-void Delay_us(uint32_t us)
+uint32_t Delay_GetTick(void)
 {
-	uint32_t temp = 0;
-
-	SysTick->LOAD = us * fac_us;
-	SysTick->VAL  = 0x00;
-	SysTick->CTRL = (1 << 2) | (1 << 0);     /* HCLK 作时钟源 + 使能 */
-
-	do
-	{
-		temp = SysTick->CTRL;
-	} while ((temp & 0x01) && !(temp & (1 << 16)));
-
-	SysTick->CTRL &= ~(1 << 0);              /* 关闭定时器 */
-	SysTick->VAL  = 0x00;
+	return g_ms_tick;
 }
 
-/* 毫秒延时，可自定义任意毫秒数 */
+/* 毫秒延时：只等计数变化，不占用 CPU 空转死等，时间由 SysTick 中断保证精准 */
 void Delay_ms(uint32_t x)
 {
-	while (x--)
+	uint32_t start = g_ms_tick;
+
+	while ((g_ms_tick - start) < x)
 	{
-		Delay_us(1000);
+	}
+}
+
+/* 微秒延时：很短的时间用循环凑，误差在几 us 量级，够用就行 */
+void Delay_us(uint32_t us)
+{
+	uint32_t i;
+
+	while (us--)
+	{
+		for (i = 0; i < fac_us; i++)
+		{
+			__NOP();
+		}
 	}
 }
