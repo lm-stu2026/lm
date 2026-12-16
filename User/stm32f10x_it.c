@@ -28,6 +28,9 @@
 
 extern void TimingDelay_Decrement(void);
 
+extern void xPortSysTickHandler(void);
+extern volatile unsigned char g_freertos_started;   /* FreeRTOS 启动标志 */
+
 /** @addtogroup STM32F10x_StdPeriph_Template
   * @{
   */
@@ -109,9 +112,13 @@ void UsageFault_Handler(void)
   * @param  None
   * @retval None
   */
+/* SVC 已由 FreeRTOS 的 port.c 实现（FreeRTOSConfig.h 里做了重命名映射），
+   这里原来的空函数必须屏蔽，否则链接时重复定义 */
+#if 0
 void SVC_Handler(void)
 {
 }
+#endif
 
 /**
   * @brief  This function handles Debug Monitor exception.
@@ -127,9 +134,12 @@ void DebugMon_Handler(void)
   * @param  None
   * @retval None
   */
+/* PendSV 同上，交给 FreeRTOS 的 port.c */
+#if 0
 void PendSV_Handler(void)
 {
 }
+#endif
 
 /**
   * @brief  This function handles SysTick Handler.
@@ -139,6 +149,11 @@ void PendSV_Handler(void)
 void SysTick_Handler(void)
 {
   TimingDelay_Decrement();      /* 1ms 时基计数，实现在 delay.c */
+
+  if (g_freertos_started)      /* FreeRTOS 启动后由它接管这个节拍 */
+  {
+    xPortSysTickHandler();
+  }
 }
 
 

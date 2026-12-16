@@ -4,6 +4,7 @@
 #include "led.h"
 #include "key.h"
 #include "usart.h"
+#include "freertos_task.h"
 #include "dht11.h"
 
 /**
@@ -113,6 +114,9 @@ int main(void)
 
 	last_tick   = Delay_GetTick();
 	last_sample = last_tick;
+
+	/* ---- 用 FreeRTOS 接管：建任务并启动调度器，本函数不再返回，下面的 while 不会执行 ---- */
+	FreeRTOS_Start();
 
 	while (1)
 	{
