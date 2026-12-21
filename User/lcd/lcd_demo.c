@@ -1,6 +1,8 @@
 #include "lcd_demo.h"
 #include "lcd.h"
 #include "touch.h"
+#include "step.h"
+#include "mpu6050.h"
 #include "delay.h"
 #include "usart.h"
 #include "FreeRTOS.h"
@@ -9,22 +11,27 @@
 /* ---------------- 显示内容 ---------------- */
 #define DEMO_NAME       "刘默，"
 #define DEMO_ID         "249051191071"
-#define DEMO_HINT       "触摸屏幕试试"
+#define DEMO_STEP_LABEL "步数:"
+#define DEMO_HINT       "走动试试"
 #define DEMO_BTN        "清屏"
 
 /* ---------------- 版面坐标 ---------------- */
 #define BAR_H           44          /* 顶部色条 */
 #define NAME_Y           6
-#define ID_Y            56
-#define LINE_Y         100
-#define HINT_Y         112
-#define COORD_Y        136
+#define ID_Y            52
+#define LINE_Y          96
+#define STEP_Y         106          /* 步数行（32 号字） */
+#define STEP_LABEL_X    48
+#define STEP_NUM_X     128          /* "步数:" 占 80 像素，数字从这里开始 */
+#define COORD_Y        146
 #define COORD_W         88          /* "X:240 Y:320" 的宽度 */
 
+#define HINT_Y         166
+
 #define CV_X             1          /* 手写区 */
-#define CV_Y           161
+#define CV_Y           190
 #define CV_W           238
-#define CV_H           120
+#define CV_H            90
 
 #define BTN_X           70          /* 清屏按钮 */
 #define BTN_Y          288
@@ -36,10 +43,13 @@
 #define COL_BAR         0x001F
 #define COL_NAME        LCD_WHITE
 #define COL_ID          LCD_YELLOW
+#define COL_STEP        0x07FF
 #define COL_HINT        LCD_GRAY
 #define COL_COORD       LCD_GREEN
 #define COL_PEN         LCD_RED
 #define COL_FRAME       0x0320
+
+static uint8_t g_mpu_ok = 0;        /* 1 = MPU6050 初始化成功 */
 
 /* 把 0~999 的数字写成 3 位，不足补 0 */
 static void UIntToStr3(uint16_t v, char *s)
@@ -47,6 +57,30 @@ static void UIntToStr3(uint16_t v, char *s)
     s[0] = (char)('0' + (v / 100) % 10);
     s[1] = (char)('0' + (v / 10) % 10);
     s[2] = (char)('0' + (v % 10));
+}
+
+/* 刷新步数（n < 0 表示没检测到传感器，显示 ----） */
+static void Demo_ShowSteps(int16_t n)
+{
+    char num[6];
+
+    if (n < 0)
+    {
+        num[0] = '-';
+        num[1] = '-';
+        num[2] = '-';
+        num[3] = '-';
+    }
+    else
+    {
+        num[0] = (char)('0' + ((uint16_t)n / 1000) % 10);
+        num[1] = (char)('0' + ((uint16_t)n / 100) % 10);
+        num[2] = (char)('0' + ((uint16_t)n / 10) % 10);
+        num[3] = (char)('0' + ((uint16_t)n) % 10);
+    }
+    num[4] = '\0';
+
+    LCD_ShowString(STEP_NUM_X, STEP_Y, num, COL_STEP, COL_BG, 32);
 }
 
 /* 刷新坐标显示："X:123 Y:045" */
@@ -85,6 +119,13 @@ static void Demo_DrawLayout(void)
     /* 分隔线 */
     LCD_Fill(20, LINE_Y, (uint16_t)(LCD_W - 40), 2, COL_HINT);
 
+    /* 步数 */
+    LCD_ShowString(STEP_LABEL_X, STEP_Y, DEMO_STEP_LABEL, COL_STEP, COL_BG, 32);
+    Demo_ShowSteps(g_mpu_ok ? 0 : -1);
+
+    /* 触摸坐标 */
+    Demo_DrawCoord(0, 0);
+
     /* 提示语 */
     w = LCD_TextWidth(DEMO_HINT, 16);
     LCD_ShowString((uint16_t)((LCD_W - w) / 2), HINT_Y, DEMO_HINT, COL_HINT, COL_BG, 16);
@@ -97,8 +138,6 @@ static void Demo_DrawLayout(void)
     w = LCD_TextWidth(DEMO_BTN, 16);
     LCD_ShowString((uint16_t)(BTN_X + (BTN_W - w) / 2), (uint16_t)(BTN_Y + 6), DEMO_BTN,
                    COL_NAME, COL_BAR, 16);
-
-    Demo_DrawCoord(0, 0);
 }
 
 /* 清掉手写区 */
@@ -171,12 +210,13 @@ static void Demo_OnTouch(uint16_t x, uint16_t y)
     USART_SendString("\r\n");
 }
 
-/* ---------------- FreeRTOS 任务：轮询触摸 ---------------- */
+/* ---------------- FreeRTOS 任务：轮询触摸 + 刷新步数 ---------------- */
 void LCD_Demo_Task(void *pvParameters)
 {
     uint16_t x, y;
     uint16_t old_x = 0xFFFF;
     uint16_t old_y = 0xFFFF;
+    uint16_t shown = 0xFFFF;
 
     (void)pvParameters;
 
@@ -198,6 +238,15 @@ void LCD_Demo_Task(void *pvParameters)
             old_y = 0xFFFF;
         }
 
+        if (g_mpu_ok)
+        {
+            if (Step_GetCount() != shown)       /* 步数变了才刷屏 */
+            {
+                shown = Step_GetCount();
+                Demo_ShowSteps((int16_t)shown);
+            }
+        }
+
         vTaskDelay(10);
     }
 }
@@ -207,15 +256,28 @@ void LCD_Demo_Init(void)
 {
     LCD_Init();                                 /* 屏先初始化，屏幕点亮 */
     TP_Init();                                  /* 触摸引脚 */
+    Step_Init();                                /* 计步状态清零 */
 
-    Demo_DrawLayout();                          /* 画出姓名、学号等界面 */
+    g_mpu_ok = MPU6050_Init();                  /* 六轴模块（JP5 的 PB6/PB7）*/
 
-    /* 串口报一下屏 ID，方便确认控制器型号（ILI9341 应为 0x9341） */
-    USART_SendString("\r\n----- LCD 3.2\" ILI9341 + XPT2046 touch -----\r\n");
+    Demo_DrawLayout();                          /* 画出姓名、学号、步数等界面 */
+
+    /* 串口报一下状态，方便确认硬件 */
+    USART_SendString("\r\n----- LCD 3.2\" ILI9341 + XPT2046 + MPU6050 -----\r\n");
     USART_SendString("LCD ID: ");
     Demo_SendHex16(LCD_ReadID());
     USART_SendString("  (ILI9341 = 0x9341)\r\n");
+    if (g_mpu_ok)
+    {
+        USART_SendString("MPU6050: OK (0x68)\r\n");
+    }
+    else
+    {
+        USART_SendString("MPU6050: NOT FOUND (check SCL=PB6/JP5-1, SDA=PB7/JP5-2, 3V3, GND)\r\n");
+    }
 
-    /* 触摸扫描放进 FreeRTOS 任务，10ms 一次 */
+    /* 触摸扫描 + 步数刷新，10ms 一次 */
     xTaskCreate(LCD_Demo_Task, "LCDTP", 192, NULL, 1, NULL);
+    /* 加速度采样 + 计步，50Hz */
+    xTaskCreate(Step_Task, "STEP", 192, NULL, 2, NULL);
 }

@@ -4,7 +4,7 @@
 #include "stm32f10x.h"
 
 /* 汉字个数，必须和 font.c 里的数组长度一致 */
-#define FONT_CJK_NUM    27
+#define FONT_CJK_NUM    31
 
 /* 8x16  半角 ASCII，0x20~0x7E，每字 16 字节 */
 extern const unsigned char Font8x16[95][16];
