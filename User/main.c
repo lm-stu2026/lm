@@ -6,6 +6,7 @@
 #include "usart.h"
 #include "freertos_task.h"
 #include "dht11.h"
+#include "lcd_demo.h"
 
 /**
   * @brief  DHT11 温湿度传感器 + 串口1 显示
@@ -104,6 +105,7 @@ int main(void)
 	BEEP_Init();                    /* 蜂鸣器 PA8 */
 	LED_Init();                     /* RGB 灯 PB0/PB1/PB5 */
 	DHT11_Init();                   /* 温湿度传感器 PB13 */
+	LCD_Demo_Init();               /* 液晶显示姓名/学号 + 触摸（新增） */
 
 	LED_All_Off();
 	BEEP_Off();
